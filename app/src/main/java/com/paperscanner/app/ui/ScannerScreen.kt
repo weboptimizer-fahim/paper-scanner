@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -37,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +67,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.paperscanner.app.data.ScanFilter
+import com.paperscanner.app.data.ScanFormat
 import com.paperscanner.app.data.ScanRepository
 import com.paperscanner.app.ocr.NumberOcr
 import kotlinx.coroutines.launch
@@ -107,6 +110,8 @@ fun ScannerScreen(
 
     var uiState by remember { mutableStateOf<ScanUiState>(ScanUiState.Ready) }
     var serialInput by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf(ScanFilter.ORIGINAL) }
+    var selectedFormat by remember { mutableStateOf(ScanFormat.JPG) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
 
@@ -129,15 +134,17 @@ fun ScannerScreen(
                     detectedNumber = result.detectedNumber,
                     ocrFailed = result.detectedNumber == null
                 )
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 errorMessage = "Could not read selected image. Please try again."
                 uiState = ScanUiState.Ready
             }
         }
     }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+    // GetContent("image/*") reads from Gallery, Photos, Downloads, and phone memory reliably
+    // across API 24-34 while preserving original EXIF orientation metadata.
+    val galleryPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
             processGalleryImage(uri)
@@ -165,7 +172,7 @@ fun ScannerScreen(
                                 detectedNumber = result.detectedNumber,
                                 ocrFailed = result.detectedNumber == null
                             )
-                        } catch (e: Exception) {
+                        } catch (_: Exception) {
                             errorMessage = "Camera capture could not be processed. Please try again."
                             uiState = ScanUiState.Ready
                         } finally {
@@ -184,8 +191,13 @@ fun ScannerScreen(
     }
 
     Scaffold(
+        containerColor = Color.White,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.White,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                ),
                 title = { Text(text = "Scan Paper", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -204,15 +216,11 @@ fun ScannerScreen(
                 .padding(innerPadding)
         ) {
             when {
-                !hasCameraPermission -> {
-                    CameraPermissionPrompt(
-                        onGrantClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }
-                    )
-                }
-
                 uiState is ScanUiState.Reading -> {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.White),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -231,7 +239,11 @@ fun ScannerScreen(
                         bitmap = resultState.bitmap,
                         ocrFailed = resultState.ocrFailed,
                         serialInput = serialInput,
+                        selectedFilter = selectedFilter,
+                        selectedFormat = selectedFormat,
                         onSerialChange = { serialInput = it.filter { ch -> ch.isDigit() } },
+                        onFilterChange = { selectedFilter = it },
+                        onFormatChange = { selectedFormat = it },
                         onSave = {
                             val cleaned = serialInput.trim()
                             if (cleaned.isEmpty()) {
@@ -240,7 +252,12 @@ fun ScannerScreen(
                             }
                             scope.launch {
                                 try {
-                                    repository.saveScan(cleaned, resultState.bitmap)
+                                    repository.saveScan(
+                                        serialNumber = cleaned,
+                                        bitmap = resultState.bitmap,
+                                        format = selectedFormat,
+                                        filter = selectedFilter
+                                    )
                                     Toast.makeText(
                                         context,
                                         "Saved: $cleaned",
@@ -257,8 +274,14 @@ fun ScannerScreen(
                     )
                 }
 
+                !hasCameraPermission -> {
+                    CameraPermissionPrompt(
+                        onGrantClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                        onChooseGalleryClick = { galleryPickerLauncher.launch("image/*") }
+                    )
+                }
+
                 else -> {
-                    // Live CameraX preview + Choose from Gallery + circular shutter button
                     Box(modifier = Modifier.fillMaxSize()) {
                         CameraPreviewSurface(
                             lifecycleOwner = lifecycleOwner,
@@ -266,15 +289,8 @@ fun ScannerScreen(
                             onCameraError = { errorMessage = it }
                         )
 
-                        // Top action: Choose from Gallery
                         FilledTonalButton(
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(
-                                        ActivityResultContracts.PickVisualMedia.ImageOnly
-                                    )
-                                )
-                            },
+                            onClick = { galleryPickerLauncher.launch("image/*") },
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = 16.dp)
@@ -301,7 +317,6 @@ fun ScannerScreen(
                             )
                         }
 
-                        // Bottom center: Circular camera shutter button
                         IconButton(
                             onClick = { capturePhoto() },
                             modifier = Modifier
@@ -327,10 +342,14 @@ fun ScannerScreen(
 }
 
 @Composable
-private fun CameraPermissionPrompt(onGrantClick: () -> Unit) {
+private fun CameraPermissionPrompt(
+    onGrantClick: () -> Unit,
+    onChooseGalleryClick: () -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(Color.White)
             .padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -358,6 +377,16 @@ private fun CameraPermissionPrompt(onGrantClick: () -> Unit) {
         Spacer(modifier = Modifier.height(24.dp))
         Button(onClick = onGrantClick) {
             Text(text = "Grant Permission")
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedButton(onClick = onChooseGalleryClick) {
+            Icon(
+                imageVector = Icons.Outlined.PhotoLibrary,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            Text(text = "Choose from Gallery")
         }
     }
 }
@@ -414,7 +443,11 @@ private fun OcrResultReviewView(
     bitmap: Bitmap,
     ocrFailed: Boolean,
     serialInput: String,
+    selectedFilter: ScanFilter,
+    selectedFormat: ScanFormat,
     onSerialChange: (String) -> Unit,
+    onFilterChange: (ScanFilter) -> Unit,
+    onFormatChange: (ScanFormat) -> Unit,
     onSave: () -> Unit,
     onScanAgain: () -> Unit,
     errorMessage: String?
@@ -422,15 +455,17 @@ private fun OcrResultReviewView(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(Color.White)
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = "Captured paper preview",
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .background(Color(0xFFF4F4F2)),
             contentScale = ContentScale.Fit
         )
 
@@ -453,6 +488,32 @@ private fun OcrResultReviewView(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ScanFilter.entries.forEach { filter ->
+                FilterChip(
+                    selected = filter == selectedFilter,
+                    onClick = { onFilterChange(filter) },
+                    label = { Text(filter.label) }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ScanFormat.entries.forEach { format ->
+                FilterChip(
+                    selected = format == selectedFormat,
+                    onClick = { onFormatChange(format) },
+                    label = { Text(format.label) }
+                )
+            }
+        }
 
         if (errorMessage != null) {
             Text(

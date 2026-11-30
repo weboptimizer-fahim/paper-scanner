@@ -6,7 +6,7 @@
     android:viewportHeight="108">
     <!-- Newsprint sheet -->
     <path
-        android:fillColor="#F7F6F2"
+        android:fillColor="#FFFFFF"
         android:pathData="M30,24h48a4,4 0 0,1 4,4v52a4,4 0 0,1 -4,4h-48a4,4 0 0,1 -4,-4v-52a4,4 0 0,1 4,-4z" />
     <!-- Printed text lines -->
     <path

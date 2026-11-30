@@ -1,13 +1,14 @@
 # PaperScanner (Android)
 
-Offline document scanner that detects handwritten red-ink serial numbers in the top-right corner of papers using on-device ML Kit Text Recognition.
+Offline document scanner built with Kotlin + Jetpack Compose (Material 3 Light Theme). Supports CameraX + Gallery capture, offline red-ink serial number OCR, filters (Original / Enhanced / Gray / B&W), compressed exports (JPG, PNG, WebP, PDF), and single + bulk Android sharing via FileProvider.
 
 ## Tech Stack
-- **Language**: Kotlin
-- **UI**: Jetpack Compose + Material 3
+- **Language**: Kotlin 1.9.24
+- **UI**: Jetpack Compose (Material 3, forced Light theme, 100% English)
 - **Camera**: CameraX 1.3.4 (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`)
 - **OCR**: ML Kit Text Recognition 16.0.0 (on-device, fully offline)
 - **EXIF**: `androidx.exifinterface:exifinterface:1.3.7`
+- **Sharing**: Built-in Android `FileProvider` + `ACTION_SEND` / `ACTION_SEND_MULTIPLE` (zero extra libraries)
 - **SDK**: minSdk 24, targetSdk 34, compileSdk 34, JDK 17
 
 ## How to Build the Debug APK
@@ -20,9 +21,9 @@ Offline document scanner that detects handwritten red-ink serial numbers in the 
 
 ### Option 2 — Command Line (JDK 17 + Gradle 8.7 + Android SDK 34)
 ```bash
-gradle assembleDebug
+gradle assembleDebug --no-daemon
 ```
 
 ### Option 3 — Cloud Build via GitHub Actions (No Local Android Studio Needed)
 1. Push this folder to a GitHub repository.
-2. Open the **Actions** tab — `.github/workflows/build-apk.yml` automatically builds and attaches `PaperScanner-debug-apk` (`app-debug.apk`) as a downloadable artifact.
+2. Open the **Actions** tab — `.github/workflows/build-apk.yml` automatically builds and attaches `PaperScanner-debug-apk` (`app-debug.apk`).
